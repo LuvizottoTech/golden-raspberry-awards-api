@@ -10,7 +10,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
-import java.util.stream.Collectors;
 
 @Service
 public class ProducerIntervalService implements GetProducerIntervalsUseCase {
@@ -28,8 +27,10 @@ public class ProducerIntervalService implements GetProducerIntervalsUseCase {
         
         logger.info("Found {} winning movies", winningMovies.size());
         
+        // Processamento único: mapeia produtores para seus anos de vitória e calcula intervalos
         Map<String, List<Integer>> producerWins = new HashMap<>();
         
+        // Loop 1: Coleta de dados (único loop sobre filmes)
         for (Movie movie : winningMovies) {
             if (movie.getProducers() != null && !movie.getProducers().isEmpty()) {
                 String[] producers = movie.getProducers()
@@ -46,54 +47,53 @@ public class ProducerIntervalService implements GetProducerIntervalsUseCase {
             }
         }
         
-        List<ProducerInterval> allIntervals = new ArrayList<>();
+        // Loop 2: Cálculo de intervalos em uma única passagem
+        List<ProducerInterval> minIntervals = new ArrayList<>();
+        List<ProducerInterval> maxIntervals = new ArrayList<>();
+        int minInterval = Integer.MAX_VALUE;
+        int maxInterval = Integer.MIN_VALUE;
         
         for (Map.Entry<String, List<Integer>> entry : producerWins.entrySet()) {
             String producer = entry.getKey();
             List<Integer> years = entry.getValue();
             
+            if (years.size() < 2) {
+                continue;
+            }
+            
             Collections.sort(years);
             
-            if (years.size() >= 2) {
-                for (int i = 0; i < years.size() - 1; i++) {
-                    int interval = years.get(i + 1) - years.get(i);
-                    allIntervals.add(ProducerInterval.builder()
-                        .producer(producer)
-                        .interval(interval)
-                        .previousWin(years.get(i))
-                        .followingWin(years.get(i + 1))
-                        .build());
+            for (int i = 0; i < years.size() - 1; i++) {
+                int interval = years.get(i + 1) - years.get(i);
+                ProducerInterval producerInterval = ProducerInterval.builder()
+                    .producer(producer)
+                    .interval(interval)
+                    .previousWin(years.get(i))
+                    .followingWin(years.get(i + 1))
+                    .build();
+                
+                // Atualiza mínimo
+                if (interval < minInterval) {
+                    minInterval = interval;
+                    minIntervals.clear();
+                    minIntervals.add(producerInterval);
+                } else if (interval == minInterval) {
+                    minIntervals.add(producerInterval);
+                }
+                
+                // Atualiza máximo
+                if (interval > maxInterval) {
+                    maxInterval = interval;
+                    maxIntervals.clear();
+                    maxIntervals.add(producerInterval);
+                } else if (interval == maxInterval) {
+                    maxIntervals.add(producerInterval);
                 }
             }
         }
         
         logger.info("Processed {} producers with multiple wins", producerWins.size());
-        logger.info("Total intervals calculated: {}", allIntervals.size());
-        
-        if (allIntervals.isEmpty()) {
-            return AwardIntervalResponse.builder()
-                .min(new ArrayList<>())
-                .max(new ArrayList<>())
-                .build();
-        }
-        
-        int minInterval = allIntervals.stream()
-            .mapToInt(ProducerInterval::getInterval)
-            .min()
-            .orElse(0);
-        
-        int maxInterval = allIntervals.stream()
-            .mapToInt(ProducerInterval::getInterval)
-            .max()
-            .orElse(0);
-        
-        List<ProducerInterval> minIntervals = allIntervals.stream()
-            .filter(pi -> pi.getInterval() == minInterval)
-            .collect(Collectors.toList());
-        
-        List<ProducerInterval> maxIntervals = allIntervals.stream()
-            .filter(pi -> pi.getInterval() == maxInterval)
-            .collect(Collectors.toList());
+        logger.info("Min interval: {}, Max interval: {}", minInterval, maxInterval);
         
         return AwardIntervalResponse.builder()
             .min(minIntervals)
